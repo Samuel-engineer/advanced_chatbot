@@ -39,7 +39,7 @@ def make_config(env_name="dev", **overrides) -> AppConfig:
     return AppConfig(_env_file=None, **values)
 
 
-def build_app(*configs: AppConfig, nag: bool = False):
+def build_app(*configs: AppConfig, nag: bool = False, include_cd: bool = False):
     """Construit une app CDK avec les stacks de chaque configuration. Retourne (app, {nom: stack})."""
     previous = Path.cwd()
     os.chdir(ROOT)  # Code.from_asset("lambda") est relatif à la racine du projet
@@ -47,7 +47,7 @@ def build_app(*configs: AppConfig, nag: bool = False):
         app = cdk.App()
         stacks = {}
         for cfg in configs:
-            for name, stack in create_stacks(app, cfg).items():
+            for name, stack in create_stacks(app, cfg, include_cd=include_cd).items():
                 stacks[f"{cfg.env_name}-{name}"] = stack
         if nag:
             enable_nag(app)

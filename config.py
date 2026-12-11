@@ -68,10 +68,15 @@ class AppConfig(BaseSettings):
     # Frontend (AWS Amplify Hosting). La stack n'est créée que si le dépôt GitHub est renseigné.
     frontend_repo_owner: str | None = None
     frontend_repo_name: str | None = None
-    frontend_branch: str = "main"  # branche déployée par cet environnement
+    frontend_branch: str = "master"  # branche déployée par cet environnement
     # Nom du secret Secrets Manager qui contient un token GitHub (classic, scope "repo"), créé à la main
     frontend_github_token_secret: str = "advancedChatbotGithubToken"  # noqa: S105 (nom du secret, pas sa valeur)
     frontend_basic_auth: bool = False  # protège le site par mot de passe (utile hors production)
+
+    # CD (GitHub Actions -> AWS par OIDC). La stack CD n'est créée qu'avec `cdk deploy -c cd=true`.
+    cd_repository: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")  # "owner/repo"
+    # Un compte AWS n'accepte qu'un seul fournisseur OIDC GitHub : True pour un seul environnement par compte
+    cd_create_oidc_provider: bool = False
 
     # Cycle de vie des ressources (S3, Logs, KMS)
     removal_policy_destroy: bool = True

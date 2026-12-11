@@ -1,0 +1,120 @@
+name: CD
+
+# Déploiement : infrastructure (cdk deploy), puis build du frontend Amplify avec l'URL d'API déployée.
+# - automatique pour dev, après une CI réussie sur un push de master ;
+# - manuel (workflow_dispatch) pour choisir l'environnement. Les validations (ex. relecteur obligatoire
+#   pour prod) se règlent dans GitHub : Settings > Environments.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environnement à déployer
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Déploiement (${{ inputs.environment || 'dev' }})
+    # workflow_run se déclenche aussi quand la CI échoue, et pour les CI de pull requests : on les écarte
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    # Le nom de l'environnement GitHub fait partie du jeton OIDC : le rôle AWS de cet environnement
+    # n'accepte que ce nom (voir advanced_chatbot/cd_stack.py).
+    environment: ${{ inputs.environment || 'dev' }}
+    permissions:
+      contents: read
+      id-token: write  # jeton OIDC échangé contre des identifiants AWS temporaires
+    # Un seul déploiement à la fois par environnement, sans annuler celui en cours
+    concurrency:
+      group: cd-${{ inputs.environment || 'dev' }}
+      cancel-in-progress: false
+    env:
+      TARGET_ENV: ${{ inputs.environment || 'dev' }}
+      # Commit validé par la CI (workflow_run) ou commit de la branche choisie (workflow_dispatch)
+      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      APP_AWS_ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+      APP_AWS_REGION: ${{ vars.AWS_REGION }}
+      APP_ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+      UV_NO_DEV: '1'
+    steps:
+      - name: Refuser un déploiement manuel hors de master
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/master'
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::Seule la branche master peut être déployée (référence demandée : $REF)."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: uv sync --frozen --no-dev
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          # Rôle créé par <env>-CdStack, au nom fixe : <env>-github-deploy (voir advanced_chatbot/cd_stack.py)
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/${{ inputs.environment || 'dev' }}-github-deploy
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: github-cd-${{ github.run_id }}
+
+      # --all ne contient pas la stack CD (créée seulement avec -c cd=true) : le pipeline ne modifie jamais ses droits.
+      # cdk-nag s'exécute pendant la synthèse et bloque le déploiement si une règle est violée.
+      - name: Déployer l'infrastructure (CDK)
+        run: >-
+          npx --yes aws-cdk@2 deploy --all
+          --context env="$TARGET_ENV"
+          --require-approval never
+          --outputs-file cdk-outputs.json
+          --progress events
+
+      # Le build Amplify n'est pas déclenché par cdk deploy, ni par le push (auto_build désactivé) :
+      # on le lance ici, sur le commit déployé, et on attend son résultat pour faire échouer le CD s'il échoue.
+      - name: Construire et publier le frontend (Amplify)
+        env:
+          FRONTEND_STACK: ${{ inputs.environment || 'dev' }}-FrontendStack
+        run: |
+          set -euo pipefail
+          app_id=$(jq -r --arg s "$FRONTEND_STACK" '.[$s].AmplifyAppId // empty' cdk-outputs.json)
+          branch=$(jq -r --arg s "$FRONTEND_STACK" '.[$s].AmplifyBranchName // empty' cdk-outputs.json)
+          if [ -z "$app_id" ]; then
+            echo "Pas de frontend pour $TARGET_ENV : étape ignorée."
+            exit 0
+          fi
+
+          job_id=$(aws amplify start-job --app-id "$app_id" --branch-name "$branch" \
+            --job-type RELEASE --commit-id "$DEPLOY_SHA" --query 'jobSummary.jobId' --output text)
+          echo "Build Amplify $job_id lancé (branche $branch, commit $DEPLOY_SHA)."
+
+          for _ in $(seq 1 120); do  # 120 x 15 s = 30 min
+            status=$(aws amplify get-job --app-id "$app_id" --branch-name "$branch" --job-id "$job_id" \
+              --query 'job.summary.status' --output text)
+            case "$status" in
+              SUCCEED)
+                echo "Frontend publié : $(jq -r --arg s "$FRONTEND_STACK" '.[$s].FrontendUrl' cdk-outputs.json)"
+                exit 0 ;;
+              FAILED|CANCELLED)
+                echo "::error::Build Amplify $status (app $app_id, job $job_id). Logs : console Amplify."
+                exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "::error::Build Amplify toujours en cours après 30 min (app $app_id, job $job_id)."
+          exit 1

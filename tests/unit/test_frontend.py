@@ -83,11 +83,11 @@ def test_le_token_github_n_est_jamais_ecrit_dans_le_template():
     assert "AccessToken" not in app
 
 
-def test_la_branche_se_reconstruit_a_chaque_push_sans_apercu_de_pull_request():
+def test_la_branche_n_est_construite_que_par_le_cd_sans_apercu_de_pull_request():
     branch = single(frontend_template(), "AWS::Amplify::Branch")
 
     assert branch["BranchName"] == "master"
-    assert branch["EnableAutoBuild"] is True
+    assert branch["EnableAutoBuild"] is False  # build lancé par .github/workflows/cd.yml après cdk deploy
     assert branch["EnablePullRequestPreview"] is False  # sinon un site de plus par PR, sur l'API réelle
     assert branch["Stage"] == "DEVELOPMENT"
 

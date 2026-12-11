@@ -9,6 +9,7 @@ import pytest
 from tests.helpers import build_app, make_config
 
 FRONTEND = {"frontend_repo_owner": "owner", "frontend_repo_name": "repo"}
+CD = {"cd_repository": "owner/repo"}
 
 
 @pytest.mark.parametrize(
@@ -19,10 +20,12 @@ FRONTEND = {"frontend_repo_owner": "owner", "frontend_repo_name": "repo"}
         {"env_name": "dev", "bedrock_model_id": "amazon.nova-lite-v1:0"},  # modèle direct, sans profil d'inférence
         {"env_name": "dev", **FRONTEND},
         {"env_name": "dev", "frontend_basic_auth": True, **FRONTEND},
+        {"env_name": "dev", **CD, "cd_create_oidc_provider": True},
+        {"env_name": "dev", **CD},  # fournisseur OIDC importé
     ],
-    ids=["dev", "prod", "dev-modele-direct", "dev-frontend", "dev-frontend-mot-de-passe"],
+    ids=["dev", "prod", "dev-modele-direct", "dev-frontend", "dev-frontend-mot-de-passe", "dev-cd", "dev-cd-import"],
 )
 def test_aucune_regle_cdk_nag_violee_sans_justification(overrides):
-    app, _ = build_app(make_config(**overrides), nag=True)
+    app, _ = build_app(make_config(**overrides), nag=True, include_cd="cd_repository" in overrides)
 
     app.synth()  # lève une exception avec le détail des violations

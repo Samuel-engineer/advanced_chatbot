@@ -29,7 +29,9 @@
         "frontend_repo_owner": "Samuel-engineer",
         "frontend_repo_name": "advanced_chatbot",
         "frontend_branch": "master",
-        "frontend_basic_auth": false
+        "frontend_basic_auth": false,
+        "cd_repository": "Samuel-engineer/advanced_chatbot",
+        "cd_create_oidc_provider": true
       },
       "staging": {
         "env_name": "staging",

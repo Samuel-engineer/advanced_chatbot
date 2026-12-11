@@ -66,7 +66,9 @@ class FrontendStack(Stack):
                 owner=cfg.frontend_repo_owner,
                 repository=cfg.frontend_repo_name,
                 # Résolu par CloudFormation au déploiement : la valeur n'apparaît jamais dans le template
-                oauth_token=SecretValue.secrets_manager(secret_id=cfg.frontend_github_token_secret, json_field = "github-token"),
+                oauth_token=SecretValue.secrets_manager(
+                    secret_id=cfg.frontend_github_token_secret, json_field="github-token"
+                ),
             ),
             # WEB_COMPUTE : Next.js avec rendu serveur (route /api/chat). Avec WEB, Amplify traite le site comme
             # statique et exige un index.html dans baseDirectory (.next), qu'un build Next.js SSR ne produit pas.
@@ -82,7 +84,9 @@ class FrontendStack(Stack):
         branch = app.add_branch(
             "FrontendBranch",
             branch_name=cfg.frontend_branch,
-            auto_build=True,  # un push sur la branche relance le build
+            # Le build est lancé par le CD après `cdk deploy`, pour qu'il utilise toujours la CHAT_API_URL déployée.
+            # Un build déclenché par le push partirait en parallèle, avant la mise à jour de l'API.
+            auto_build=False,
             pull_request_preview=False,  # un aperçu par PR déploierait un site de plus pointant vers l'API réelle
             stage="PRODUCTION" if cfg.env_name == "prod" else "DEVELOPMENT",
         )
@@ -98,3 +102,4 @@ class FrontendStack(Stack):
         Tags.of(self).add("Stack", "frontend")
         CfnOutput(self, "FrontendUrl", value=f"https://{branch.branch_name.replace('/', '-')}.{app.default_domain}")
         CfnOutput(self, "AmplifyAppId", value=app.app_id)
+        CfnOutput(self, "AmplifyBranchName", value=branch.branch_name)  # lu par le CD (.github/workflows/cd.yml)
