@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Une nouvelle exécution annule la précédente sur la même branche
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Lecture seule : la CI ne déploie rien et n'a besoin d'aucun secret
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+
+  test:
+    name: Tests (pytest, cdk-nag inclus)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      # jsii (utilisé par aws-cdk-lib) exige Node.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: uv sync --frozen
+      - run: uv run pytest -q
+
+  synth:
+    name: Synthèse CDK (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [dev, staging, prod]
+    env:
+      # Valeur factice : le fichier .env n'est pas versionné. Aucun email n'est envoyé par une synthèse.
+      APP_ALERT_EMAIL: ci@example.com
+      UV_NO_DEV: '1'  # uv run ne réinstalle pas les dépendances de développement : vérifie que la prod suffit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: uv sync --frozen --no-dev
+      # --quiet : n'affiche pas le template. cdk-nag interrompt la synthèse si une règle est violée.
+      - run: npx --yes aws-cdk@2 synth --context env=${{ matrix.env }} --quiet

@@ -7,11 +7,36 @@ dependencies = [
     "constructs>=10.5.0,<11.0.0",
     "pydantic[email]>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "cdk-nag>=3.1.0",
 ]
 
 [dependency-groups]
 dev = [
-    "aws-lambda-powertools>=3.41.0",
+    "aws-lambda-powertools[tracer]>=3.41.0",
     "boto3>=1.44.18",
+    "moto[dynamodb]>=5.2.7",
     "pytest==8.4.2",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+src = [".", "lambda"]
+extend-exclude = ["cdk.out"]
+
+[tool.ruff.lint]
+# E/F: erreurs, I: tri des imports, B: bugs probables, UP: syntaxe moderne, S: sécurité
+select = ["E", "F", "I", "B", "UP", "S"]
+# E501 : lignes longues tolérées (blocs de config CDK très verbeux)
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert autorisé dans les tests
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = [
+    # Powertools Metrics avertit quand un appel n'émet aucune métrique (cas normal dans certains tests)
+    "ignore:No application metrics to publish:UserWarning",
 ]

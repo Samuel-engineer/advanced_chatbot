@@ -1,25 +1,26 @@
-from aws_cdk import (
-    Stack,
-    Duration,
-    Tags,
-    CfnOutput,
-    aws_bedrock as bedrock,
-    aws_lambda as _lambda,
-    aws_iam as iam,
-    aws_logs as logs,
-    aws_apigatewayv2 as apigwv2,
-    aws_cloudwatch as cloudwatch,
-    aws_cloudwatch_actions as cw_actions,
-    aws_dynamodb as dynamodb,
-    aws_sns as sns,
-    aws_sns_subscriptions as subs,
-    aws_apigatewayv2_integrations as integrations,
-)
-from constructs import Construct
-
 import hashlib
 import json
 
+from aws_cdk import (
+    CfnOutput,
+    Duration,
+    Stack,
+    Tags,
+)
+from aws_cdk import aws_apigatewayv2 as apigwv2
+from aws_cdk import aws_apigatewayv2_integrations as integrations
+from aws_cdk import aws_bedrock as bedrock
+from aws_cdk import aws_cloudwatch as cloudwatch
+from aws_cdk import aws_cloudwatch_actions as cw_actions
+from aws_cdk import aws_dynamodb as dynamodb
+from aws_cdk import aws_iam as iam
+from aws_cdk import aws_lambda as _lambda
+from aws_cdk import aws_logs as logs
+from aws_cdk import aws_sns as sns
+from aws_cdk import aws_sns_subscriptions as subs
+from constructs import Construct
+
+from advanced_chatbot.nag import acknowledge
 from config import AppConfig
 
 
@@ -35,7 +36,8 @@ class ApiStack(Stack):
         system_prompt = "Tu es un assistant technique concis. Réponds en français."
         greeting = ("Bonjour.", "Bonjour, comment puis-je vous aider ?")
         prompt = bedrock.CfnPrompt(
-            self, "ChatbotPrompt",
+            self,
+            "ChatbotPrompt",
             name=cfg.resource_name("chatbot-assistant-prompt"),
             description="Prompt système pour l'API chatbot",
             default_variant="default",
@@ -71,16 +73,18 @@ class ApiStack(Stack):
 
         # Une version de prompt est figée : CloudFormation n'en crée pas de nouvelle quand le texte
         # change. L'identifiant dépend donc du contenu, ce qui force la création d'une nouvelle version.
-        prompt_hash = hashlib.sha256(
-            json.dumps([system_prompt, greeting, cfg.bedrock_model_id]).encode()
-        ).hexdigest()[:8]
+        prompt_hash = hashlib.sha256(json.dumps([system_prompt, greeting, cfg.bedrock_model_id]).encode()).hexdigest()[
+            :8
+        ]
         prompt_version = bedrock.CfnPromptVersion(
-            self, f"ChatbotPromptVersion{prompt_hash}",
+            self,
+            f"ChatbotPromptVersion{prompt_hash}",
             prompt_arn=prompt.attr_arn,
             description=f"Version {prompt_hash}",
         )
         guardrail = bedrock.CfnGuardrail(
-            self, "ChatGuardrail",
+            self,
+            "ChatGuardrail",
             name=cfg.resource_name("bedrock-chat-guardrail"),
             blocked_input_messaging="Votre requête contient du contenu non autorisé ou dépasse les limites de sécurité.",
             blocked_outputs_messaging="Je ne peux pas fournir cette réponse conformément aux règles de sécurité.",
@@ -88,22 +92,46 @@ class ApiStack(Stack):
             content_policy_config=bedrock.CfnGuardrail.ContentPolicyConfigProperty(
                 filters_config=[
                     bedrock.CfnGuardrail.ContentFilterConfigProperty(
-                        type="PROMPT_ATTACK", input_strength="HIGH", output_strength="NONE", input_modalities=["TEXT"], output_modalities=["TEXT"]
+                        type="PROMPT_ATTACK",
+                        input_strength="HIGH",
+                        output_strength="NONE",
+                        input_modalities=["TEXT"],
+                        output_modalities=["TEXT"],
                     ),
                     bedrock.CfnGuardrail.ContentFilterConfigProperty(
-                        type="HATE", input_strength="HIGH", output_strength="HIGH", input_modalities=["TEXT"], output_modalities=["TEXT"]
+                        type="HATE",
+                        input_strength="HIGH",
+                        output_strength="HIGH",
+                        input_modalities=["TEXT"],
+                        output_modalities=["TEXT"],
                     ),
                     bedrock.CfnGuardrail.ContentFilterConfigProperty(
-                        type="MISCONDUCT", input_strength="HIGH", output_strength="HIGH", input_modalities=["TEXT"], output_modalities=["TEXT"]
+                        type="MISCONDUCT",
+                        input_strength="HIGH",
+                        output_strength="HIGH",
+                        input_modalities=["TEXT"],
+                        output_modalities=["TEXT"],
                     ),
                     bedrock.CfnGuardrail.ContentFilterConfigProperty(
-                        type="SEXUAL", input_strength="HIGH", output_strength="HIGH", input_modalities=["TEXT"], output_modalities=["TEXT"]
+                        type="SEXUAL",
+                        input_strength="HIGH",
+                        output_strength="HIGH",
+                        input_modalities=["TEXT"],
+                        output_modalities=["TEXT"],
                     ),
                     bedrock.CfnGuardrail.ContentFilterConfigProperty(
-                        type="VIOLENCE", input_strength="HIGH", output_strength="HIGH", input_modalities=["TEXT"], output_modalities=["TEXT"]
+                        type="VIOLENCE",
+                        input_strength="HIGH",
+                        output_strength="HIGH",
+                        input_modalities=["TEXT"],
+                        output_modalities=["TEXT"],
                     ),
                     bedrock.CfnGuardrail.ContentFilterConfigProperty(
-                        type="INSULTS", input_strength="HIGH", output_strength="HIGH", input_modalities=["TEXT"], output_modalities=["TEXT"]
+                        type="INSULTS",
+                        input_strength="HIGH",
+                        output_strength="HIGH",
+                        input_modalities=["TEXT"],
+                        output_modalities=["TEXT"],
                     ),
                 ]
             ),
@@ -118,19 +146,16 @@ class ApiStack(Stack):
         )
 
         guardrail_version = bedrock.CfnGuardrailVersion(
-            self, "ChatGuardrailVersionV1",
+            self,
+            "ChatGuardrailVersionV1",
             guardrail_identifier=guardrail.attr_guardrail_id,
         )
 
         # 2. Rôle IAM au moindre privilège
         lambda_role = iam.Role(
-            self, "ChatbotLambdaRole",
+            self,
+            "ChatbotLambdaRole",
             assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
-            managed_policies=[
-                iam.ManagedPolicy.from_aws_managed_policy_name(
-                    "service-role/AWSLambdaBasicExecutionRole"
-                )
-            ],
         )
 
         # Permission restreinte à un seul modèle et à la v1 du prompt
@@ -154,7 +179,10 @@ class ApiStack(Stack):
         lambda_role.add_to_policy(
             iam.PolicyStatement(
                 actions=["bedrock:GetPrompt", "bedrock:RenderPrompt"],
-                resources=[prompt.attr_arn, f"{prompt.attr_arn}:*",],
+                resources=[
+                    prompt.attr_arn,
+                    f"{prompt.attr_arn}:*",
+                ],
             )
         )
 
@@ -167,7 +195,8 @@ class ApiStack(Stack):
 
         # Historique des conversations : un élément par message, supprimé automatiquement par le TTL
         history_table = dynamodb.Table(
-            self, "ChatHistoryTable",
+            self,
+            "ChatHistoryTable",
             table_name=cfg.resource_name("chat-history"),
             partition_key=dynamodb.Attribute(name="session_id", type=dynamodb.AttributeType.STRING),
             sort_key=dynamodb.Attribute(name="sk", type=dynamodb.AttributeType.STRING),
@@ -189,18 +218,23 @@ class ApiStack(Stack):
         )
 
         powertools_layer = _lambda.LayerVersion.from_layer_version_arn(
-                self, "PowertoolsLayer",
-                layer_version_arn=f"arn:aws:lambda:{self.region}:017000801446:layer:AWSLambdaPowertoolsPythonV3-python312-x86_64:7",
-            )
+            self,
+            "PowertoolsLayer",
+            layer_version_arn=f"arn:aws:lambda:{self.region}:017000801446:layer:AWSLambdaPowertoolsPythonV3-python312-x86_64:7",
+        )
 
         # 3. Fonction Lambda
         fn_log_group = logs.LogGroup(
-            self, "ChatbotHandlerLogs",
+            self,
+            "ChatbotHandlerLogs",
             retention=cfg.cw_retention,
             removal_policy=cfg.removal_policy,
         )
+        # Écriture dans son propre log group uniquement (au lieu de la policy gérée AWSLambdaBasicExecutionRole)
+        fn_log_group.grant_write(lambda_role)
         chatbot_fn = _lambda.Function(
-            self, "ChatbotHandler",
+            self,
+            "ChatbotHandler",
             function_name=cfg.resource_name("bedrock-chat-handler"),
             runtime=_lambda.Runtime.PYTHON_3_12,
             handler="handler.lambda_handler",
@@ -226,16 +260,15 @@ class ApiStack(Stack):
 
         # 4. API Gateway (HTTP API) avec Throttling anti-abus
         http_api = apigwv2.HttpApi(
-            self, "ChatbotHttpApi",
+            self,
+            "ChatbotHttpApi",
             api_name=cfg.resource_name("bedrock-chatbot-api"),
         )
 
         http_api.add_routes(
             path="/chat",
             methods=[apigwv2.HttpMethod.POST],
-            integration=integrations.HttpLambdaIntegration(
-                "LambdaIntegration", chatbot_fn
-            ),
+            integration=integrations.HttpLambdaIntegration("LambdaIntegration", chatbot_fn),
         )
 
         # Limite de débit sur le stage $default (2 req/sec, burst 5)
@@ -248,21 +281,24 @@ class ApiStack(Stack):
         # Logs d'accès (activés par environnement). L'IP source est une donnée personnelle.
         if cfg.enable_access_logs:
             access_log_group = logs.LogGroup(
-                self, "HttpApiAccessLogs",
+                self,
+                "HttpApiAccessLogs",
                 retention=cfg.cw_retention,
                 removal_policy=cfg.removal_policy,
             )
-            log_format = json.dumps({
-                "requestId": "$context.requestId",
-                "ip": "$context.identity.sourceIp",
-                "requestTime": "$context.requestTime",
-                "httpMethod": "$context.httpMethod",
-                "routeKey": "$context.routeKey",
-                "status": "$context.status",
-                "responseLength": "$context.responseLength",
-                "integrationLatency": "$context.integrationLatency",
-                "integrationError": "$context.integrationErrorMessage",
-            })
+            log_format = json.dumps(
+                {
+                    "requestId": "$context.requestId",
+                    "ip": "$context.identity.sourceIp",
+                    "requestTime": "$context.requestTime",
+                    "httpMethod": "$context.httpMethod",
+                    "routeKey": "$context.routeKey",
+                    "status": "$context.status",
+                    "responseLength": "$context.responseLength",
+                    "integrationLatency": "$context.integrationLatency",
+                    "integrationError": "$context.integrationErrorMessage",
+                }
+            )
             cfn_stage.access_log_settings = apigwv2.CfnStage.AccessLogSettingsProperty(
                 destination_arn=access_log_group.log_group_arn,
                 format=log_format,
@@ -270,7 +306,8 @@ class ApiStack(Stack):
 
         # 5. Alarmes CloudWatch -> topic SNS -> email
         alarm_topic = sns.Topic(
-            self, "AlarmTopic",
+            self,
+            "AlarmTopic",
             topic_name=cfg.resource_name("bedrock-chat-alarms"),
             enforce_ssl=True,
         )
@@ -291,7 +328,8 @@ class ApiStack(Stack):
         alarms = {
             # Erreurs serveur côté API (5xx)
             "Api5xx": cloudwatch.Alarm(
-                self, "Api5xxAlarm",
+                self,
+                "Api5xxAlarm",
                 alarm_name=cfg.resource_name("api-5xx"),
                 alarm_description="Erreurs 5xx sur l'API chatbot",
                 metric=http_api.metric_server_error(period=Duration.minutes(5), statistic="Sum"),
@@ -302,7 +340,8 @@ class ApiStack(Stack):
             ),
             # Latence p95 de l'API (ms). Le timeout Lambda est de 30 s.
             "ApiLatencyP95": cloudwatch.Alarm(
-                self, "ApiLatencyAlarm",
+                self,
+                "ApiLatencyAlarm",
                 alarm_name=cfg.resource_name("api-latency-p95"),
                 alarm_description="Latence p95 de l'API supérieure à 10 s",
                 metric=http_api.metric_latency(period=Duration.minutes(5), statistic="p95"),
@@ -314,7 +353,8 @@ class ApiStack(Stack):
             ),
             # Exceptions non gérées de la Lambda
             "LambdaErrors": cloudwatch.Alarm(
-                self, "LambdaErrorsAlarm",
+                self,
+                "LambdaErrorsAlarm",
                 alarm_name=cfg.resource_name("lambda-errors"),
                 alarm_description="Erreurs d'exécution de la Lambda",
                 metric=chatbot_fn.metric_errors(period=Duration.minutes(5), statistic="Sum"),
@@ -325,7 +365,8 @@ class ApiStack(Stack):
             ),
             # Throttling Lambda (concurrence réservée atteinte)
             "LambdaThrottles": cloudwatch.Alarm(
-                self, "LambdaThrottlesAlarm",
+                self,
+                "LambdaThrottlesAlarm",
                 alarm_name=cfg.resource_name("lambda-throttles"),
                 alarm_description="Invocations Lambda rejetées (concurrence réservée atteinte)",
                 metric=chatbot_fn.metric_throttles(period=Duration.minutes(5), statistic="Sum"),
@@ -336,7 +377,8 @@ class ApiStack(Stack):
             ),
             # Throttling Bedrock (métrique émise par le handler)
             "BedrockThrottled": cloudwatch.Alarm(
-                self, "BedrockThrottledAlarm",
+                self,
+                "BedrockThrottledAlarm",
                 alarm_name=cfg.resource_name("bedrock-throttled"),
                 alarm_description="Appels Bedrock limités (429)",
                 metric=custom_metric("BedrockThrottled", Duration.minutes(5)),
@@ -347,7 +389,8 @@ class ApiStack(Stack):
             ),
             # Consommation de tokens (proxy de coût), seuil défini par environnement
             "TokensPerHour": cloudwatch.Alarm(
-                self, "TokensPerHourAlarm",
+                self,
+                "TokensPerHourAlarm",
                 alarm_name=cfg.resource_name("tokens-per-hour"),
                 alarm_description="Consommation de tokens anormalement élevée sur 1 h",
                 metric=custom_metric("TotalTokens", Duration.hours(1)),
@@ -360,4 +403,52 @@ class ApiStack(Stack):
         for alarm in alarms.values():
             alarm.add_alarm_action(alarm_action)
         Tags.of(self).add("Stack", "api")
+
+        # --- Acquittements cdk-nag (chacun justifié) ---
+        default_policy = lambda_role.node.find_child("DefaultPolicy")
+        acknowledge(
+            default_policy,
+            "AwsSolutions-IAM5[Resource::*]",
+            "X-Ray (PutTraceSegments, PutTelemetryRecords) ne supporte pas les permissions au niveau ressource.",
+        )
+        acknowledge(
+            default_policy,
+            f"AwsSolutions-IAM5[Resource::<{self.get_logical_id(prompt)}.Arn>:*]",
+            "Les versions d'un prompt ont pour ARN '<arn du prompt>:<numéro>' : le joker ne couvre que les versions de ce prompt.",
+        )
+        acknowledge(
+            default_policy,
+            f"AwsSolutions-IAM5[Resource::<{self.get_logical_id(fn_log_group.node.default_child)}.Arn>:*]",
+            "Les noms de log streams sont générés par Lambda : le joker est limité au log group de la fonction.",
+        )
+        if cfg.is_inference_profile:
+            acknowledge(
+                default_policy,
+                f"AwsSolutions-IAM5[Resource::arn:aws:bedrock:*::foundation-model/{cfg.bedrock_model_id.split('.', 1)[1]}]",
+                "Un profil d'inférence inter-régions route vers plusieurs régions : le modèle de base doit être "
+                "autorisé dans chacune. Limité à un seul modèle.",
+            )
+        acknowledge(
+            chatbot_fn,
+            "AwsSolutions-L1",
+            "Python 3.12 est supporté. Le passage à 3.13 dépend du layer Powertools (ARN python312) : à planifier.",
+        )
+        acknowledge(
+            self,
+            "AwsSolutions-APIG4",
+            "DETTE CONNUE : la route /chat n'est pas authentifiée. À traiter avant toute exposition publique "
+            "(authorizer JWT Cognito). Protection actuelle : throttling global uniquement.",
+        )
+        if not cfg.enable_access_logs:
+            acknowledge(
+                http_api.default_stage,
+                "AwsSolutions-APIG1",
+                "Logs d'accès désactivés dans cet environnement (enable_access_logs=false).",
+            )
+        if cfg.env_name != "prod":
+            acknowledge(
+                history_table,
+                "AwsSolutions-DDB3",
+                "Historique éphémère (TTL de 24 h) : pas de restauration à un instant donné hors production.",
+            )
         CfnOutput(self, "ApiEndpoint", value=f"{http_api.api_endpoint}/chat")

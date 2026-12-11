@@ -1,8 +1,9 @@
 from typing import Literal
-from aws_cdk import RemovalPolicy, aws_logs as logs
+
+from aws_cdk import RemovalPolicy
+from aws_cdk import aws_logs as logs
 from pydantic import EmailStr, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 # Tag de coût appliqué à toutes les ressources (utilisé aussi par le filtre du budget)
 PROJECT_TAG = "BedrockChat"

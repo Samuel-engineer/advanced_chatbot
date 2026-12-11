@@ -1,4 +1,5 @@
 """Historique de conversation dans DynamoDB (un élément par message, avec TTL)."""
+
 import os
 import time
 import uuid
@@ -21,7 +22,8 @@ def is_valid_session_id(value) -> bool:
         parsed = uuid.UUID(value)
     except ValueError:
         return False
-    return parsed.version == 4 and str(parsed) == value.lower()
+    # Forme canonique stricte (minuscules, avec tirets) : un même UUID ne peut pas désigner deux sessions
+    return parsed.version == 4 and str(parsed) == value
 
 
 def new_session_id() -> str:
@@ -59,10 +61,7 @@ def load_history(session_id: str) -> list[dict]:
         Limit=MAX_MESSAGES,
     )
     ordered = [(i["role"]["S"], i["text"]["S"]) for i in reversed(response.get("Items", []))]
-    return [
-        {"role": role, "content": [{"text": text}]}
-        for role, text in _normalize(ordered)
-    ]
+    return [{"role": role, "content": [{"text": text}]} for role, text in _normalize(ordered)]
 
 
 def save_turn(session_id: str, question: str, answer: str) -> None:
@@ -84,6 +83,4 @@ def save_turn(session_id: str, question: str, answer: str) -> None:
             }
         }
 
-    dynamodb.transact_write_items(
-        TransactItems=[put("0", "user", question), put("1", "assistant", answer)]
-    )
+    dynamodb.transact_write_items(TransactItems=[put("0", "user", question), put("1", "assistant", answer)])

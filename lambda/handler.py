@@ -79,6 +79,7 @@ def _parse_body(event: dict) -> tuple[str, str | None] | None:
         return None
     return question.strip(), body.get("session_id")
 
+
 @logger.inject_lambda_context(log_event=False)  # Ne pas logger les prompts bruts (données sensibles)
 @tracer.capture_lambda_handler
 @metrics.log_metrics(capture_cold_start_metric=True)
@@ -88,7 +89,9 @@ def lambda_handler(event, context):
     try:
         parsed = _parse_body(event)
         if parsed is None:
-            return _response(400, {"error": "Corps de requête invalide : 'question' doit être une chaîne de texte."}, request_id)
+            return _response(
+                400, {"error": "Corps de requête invalide : 'question' doit être une chaîne de texte."}, request_id
+            )
         user_query, session_id = parsed
         if session_id is None:
             session_id = history.new_session_id()
@@ -98,7 +101,9 @@ def lambda_handler(event, context):
         if not user_query:
             return _response(400, {"error": "Le champ 'question' est requis."}, request_id)
         if len(user_query) > MAX_QUESTION_LENGTH:
-            return _response(400, {"error": f"Question trop longue (max {MAX_QUESTION_LENGTH} caractères)."}, request_id)
+            return _response(
+                400, {"error": f"Question trop longue (max {MAX_QUESTION_LENGTH} caractères)."}, request_id
+            )
 
         logger.info("Appel Bedrock initié", extra={"query_length": len(user_query)})
 
