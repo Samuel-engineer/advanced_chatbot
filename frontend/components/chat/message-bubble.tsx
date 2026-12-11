@@ -4,7 +4,6 @@ import { cn } from "@/lib/utils"
 import type { Message } from "./chat-shell"
 import { User } from "lucide-react"
 import { MarkdownRenderer } from "./markdown-renderer"
-import Image from "next/image"
 import { AnimatedOrb } from "./animated-orb"
 
 interface MessageBubbleProps {
@@ -73,20 +72,7 @@ export function MessageBubble({ message, isStreaming = false }: MessageBubblePro
             }}
           >
             {isUser ? (
-              <div className="flex flex-col gap-2">
-                {message.imageData && (
-                  <div className="w-20 h-20 rounded-lg overflow-hidden border border-stone-200">
-                    <Image
-                      src={message.imageData || "/placeholder.svg"}
-                      alt="Uploaded image"
-                      width={80}
-                      height={80}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                )}
-                <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
-              </div>
+              <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
             ) : (
               <MarkdownRenderer content={message.content || " "} isStreaming={isStreaming} />
             )}

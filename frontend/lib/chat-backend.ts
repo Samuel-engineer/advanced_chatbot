@@ -1,5 +1,5 @@
 /**
- * Relais vers l'API chatbot (AWS) pour la route /api/chat.
+ * Relais vers l'API chatbot déployée (AWS), seule source de réponses du frontend.
  *
  * Contrat de l'API :
  *   POST  { question: string, session_id?: string (UUID v4) }
@@ -7,7 +7,7 @@
  *   4xx / 5xx  { error: string }
  *
  * L'historique de conversation est conservé côté API (clé : session_id). Le frontend n'envoie donc que
- * la dernière question, et mémorise le session_id renvoyé dans l'en-tête X-Session-Id.
+ * la question, et mémorise le session_id renvoyé dans l'en-tête X-Session-Id.
  */
 
 export const SESSION_HEADER = "X-Session-Id"
@@ -17,23 +17,19 @@ const UPSTREAM_TIMEOUT_MS = 28_000
 const MAX_ERROR_LENGTH = 300
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
-interface ClientMessage {
-  role: string
-  content: string
-  imageData?: string
-}
-
 function jsonError(status: number, message: string): Response {
   return Response.json({ error: message }, { status })
 }
 
 /**
- * Retourne l'URL de l'API si CHAT_API_URL est définie, sinon null (mode Vercel AI Gateway).
- * Lève une erreur si la valeur est invalide : https obligatoire, sauf http vers localhost pour le développement.
+ * Retourne l'URL de l'API, lue dans CHAT_API_URL (variable serveur, jamais exposée au navigateur).
+ * Lève une erreur si elle est absente ou invalide : https obligatoire, sauf http vers localhost pour le développement.
  */
-export function getBackendEndpoint(): URL | null {
+export function getBackendEndpoint(): URL {
   const raw = process.env.CHAT_API_URL?.trim()
-  if (!raw) return null
+  if (!raw) {
+    throw new Error("CHAT_API_URL n'est pas définie.")
+  }
 
   const url = new URL(raw)
   const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1"
@@ -45,20 +41,10 @@ export function getBackendEndpoint(): URL | null {
 
 export async function forwardToBackend(
   endpoint: URL,
-  messages: ClientMessage[],
+  question: string,
   sessionId: unknown,
   clientSignal: AbortSignal,
 ): Promise<Response> {
-  const lastUserMessage = [...messages].reverse().find((m) => m.role === "user")
-  const question = typeof lastUserMessage?.content === "string" ? lastUserMessage.content.trim() : ""
-
-  if (!question) {
-    return jsonError(400, "Aucune question à envoyer.")
-  }
-  if (lastUserMessage?.imageData) {
-    return jsonError(400, "Les images ne sont pas prises en charge par ce chatbot.")
-  }
-
   const payload: { question: string; session_id?: string } = { question }
   if (typeof sessionId === "string" && sessionId) {
     payload.session_id = sessionId // validé par l'API (UUID v4), qui répond 400 sinon

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { MessageSquareDashed } from "lucide-react"
 import { MessageList } from "./message-list"
-import { Composer, type AIModel } from "./composer"
+import { Composer } from "./composer"
 import { Button } from "@/components/ui/button"
 
 // Data model for messages
@@ -12,12 +12,10 @@ export interface Message {
   role: "user" | "assistant"
   content: string
   createdAt: Date
-  imageData?: string
 }
 
 // localStorage key for persisting messages
 const STORAGE_KEY = "chat-messages"
-const MODEL_STORAGE_KEY = "chat-selected-model"
 // Session de conversation côté API (mode CHAT_API_URL) : permet à l'API de retrouver l'historique
 const SESSION_STORAGE_KEY = "chat-session-id"
 const SESSION_HEADER = "X-Session-Id"
@@ -32,7 +30,6 @@ export function ChatShell() {
   const [isStreaming, setIsStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [abortController, setAbortController] = useState<AbortController | null>(null)
-  const [selectedModel, setSelectedModel] = useState<AIModel>("google/gemini-2.0-flash-001")
   const [isLoaded, setIsLoaded] = useState(false)
   const sessionIdRef = useRef<string | null>(null)
 
@@ -49,10 +46,6 @@ export function ChatShell() {
         setMessages(messagesWithDates)
       }
       sessionIdRef.current = localStorage.getItem(SESSION_STORAGE_KEY)
-      const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) as AIModel | null
-      if (savedModel) {
-        setSelectedModel(savedModel)
-      }
     } catch (e) {
       console.error("Failed to load from localStorage:", e)
     } finally {
@@ -69,24 +62,18 @@ export function ChatShell() {
     }
   }, [messages])
 
-  const handleModelChange = useCallback((model: AIModel) => {
-    setSelectedModel(model)
-    localStorage.setItem(MODEL_STORAGE_KEY, model)
-  }, [])
-
   // Send a message to the AI
   const sendMessage = useCallback(
-    async (content: string, imageData?: string) => {
-      if ((!content.trim() && !imageData) || isStreaming) return
+    async (content: string) => {
+      if (!content.trim() || isStreaming) return
 
       setError(null)
 
       const userMessage: Message = {
         id: generateId(),
         role: "user",
-        content: content.trim() || "Describe this image",
+        content: content.trim(),
         createdAt: new Date(),
-        imageData,
       }
 
       const assistantMessage: Message = {
@@ -109,13 +96,9 @@ export function ChatShell() {
           headers: {
             "Content-Type": "application/json",
           },
+          // L'historique est conservé par l'API (clé : sessionId) : seule la question est envoyée
           body: JSON.stringify({
-            messages: [...messages, userMessage].map((m) => ({
-              role: m.role,
-              content: m.content,
-              imageData: m.imageData,
-            })),
-            model: selectedModel,
+            question: userMessage.content,
             sessionId: sessionIdRef.current,
           }),
           signal: controller.signal,
@@ -172,7 +155,7 @@ export function ChatShell() {
         setAbortController(null)
       }
     },
-    [messages, isStreaming, selectedModel],
+    [messages, isStreaming],
   )
 
   const retry = useCallback(() => {
@@ -182,7 +165,7 @@ export function ChatShell() {
       const index = messages.findIndex((m) => m.id === lastUserMessage.id)
       setMessages(messages.slice(0, index))
       setError(null)
-      setTimeout(() => sendMessage(lastUserMessage.content, lastUserMessage.imageData), 100)
+      setTimeout(() => sendMessage(lastUserMessage.content), 100)
     }
   }, [messages, sendMessage])
 
@@ -226,8 +209,6 @@ export function ChatShell() {
         onStop={stopStreaming}
         isStreaming={isStreaming}
         disabled={!!error}
-        selectedModel={selectedModel}
-        onModelChange={handleModelChange}
       />
     </div>
   )
