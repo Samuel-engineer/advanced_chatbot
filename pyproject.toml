@@ -1,0 +1,17 @@
+[project]
+name = "advanced-chatbot"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "aws-cdk-lib>=2.273.0,<3.0.0",
+    "constructs>=10.5.0,<11.0.0",
+    "pydantic[email]>=2.14.4",
+    "pydantic-settings>=2.16.4",
+]
+
+[dependency-groups]
+dev = [
+    "aws-lambda-powertools>=3.41.0",
+    "boto3>=1.44.18",
+    "pytest==8.4.2",
+]

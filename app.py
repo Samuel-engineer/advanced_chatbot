@@ -1,28 +1,23 @@
 #!/usr/bin/env python3
-import os
-
 import aws_cdk as cdk
 
-from advanced_chatbot.advanced_chatbot_stack import AdvancedChatbotStack
-
+from advanced_chatbot.api_stack import ApiStack
+from advanced_chatbot.finops_stack import FinOpsStack
+from config import PROJECT_TAG, load_config
 
 app = cdk.App()
-AdvancedChatbotStack(app, "AdvancedChatbotStack",
-    # If you don't specify 'env', this stack will be environment-agnostic.
-    # Account/Region-dependent features and context lookups will not work,
-    # but a single synthesized template can be deployed anywhere.
+cfg = load_config(app)
 
-    # Uncomment the next line to specialize this stack for the AWS Account
-    # and Region that are implied by the current CLI configuration.
+env = cdk.Environment(
+    account=cfg.aws_account,
+    region=cfg.aws_region
+)
 
-    #env=cdk.Environment(account=os.getenv('CDK_DEFAULT_ACCOUNT'), region=os.getenv('CDK_DEFAULT_REGION')),
+FinOpsStack(app, cfg.resource_name("FinOpsStack"), env=env, config=cfg)
+ApiStack(app, cfg.resource_name("ApiStack"), env=env, config=cfg)
 
-    # Uncomment the next line if you know exactly what Account and Region you
-    # want to deploy the stack to. */
-
-    #env=cdk.Environment(account='123456789012', region='us-east-1'),
-
-    # For more information, see https://docs.aws.amazon.com/cdk/latest/guide/environments.html
-    )
+# Tags FinOps automatiques sur toutes les ressources déployées
+cdk.Tags.of(app).add("Environment", cfg.env_name)
+cdk.Tags.of(app).add("Project", PROJECT_TAG)
 
 app.synth()
