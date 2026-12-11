@@ -8,6 +8,8 @@ import pytest
 
 from tests.helpers import build_app, make_config
 
+FRONTEND = {"frontend_repo_owner": "owner", "frontend_repo_name": "repo"}
+
 
 @pytest.mark.parametrize(
     "overrides",
@@ -15,8 +17,10 @@ from tests.helpers import build_app, make_config
         {"env_name": "dev"},
         {"env_name": "prod", "reserved_concurrency": 50, "enable_access_logs": True},
         {"env_name": "dev", "bedrock_model_id": "amazon.nova-lite-v1:0"},  # modèle direct, sans profil d'inférence
+        {"env_name": "dev", **FRONTEND},
+        {"env_name": "dev", "frontend_basic_auth": True, **FRONTEND},
     ],
-    ids=["dev", "prod", "dev-modele-direct"],
+    ids=["dev", "prod", "dev-modele-direct", "dev-frontend", "dev-frontend-mot-de-passe"],
 )
 def test_aucune_regle_cdk_nag_violee_sans_justification(overrides):
     app, _ = build_app(make_config(**overrides), nag=True)

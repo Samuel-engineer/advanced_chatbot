@@ -2,7 +2,7 @@ from typing import Literal
 
 from aws_cdk import RemovalPolicy
 from aws_cdk import aws_logs as logs
-from pydantic import EmailStr, Field, field_validator
+from pydantic import EmailStr, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Tag de coût appliqué à toutes les ressources (utilisé aussi par le filtre du budget)
@@ -65,6 +65,14 @@ class AppConfig(BaseSettings):
     # Bedrock
     bedrock_model_id: str = Field(min_length=5)
 
+    # Frontend (AWS Amplify Hosting). La stack n'est créée que si le dépôt GitHub est renseigné.
+    frontend_repo_owner: str | None = None
+    frontend_repo_name: str | None = None
+    frontend_branch: str = "main"  # branche déployée par cet environnement
+    # Nom du secret Secrets Manager qui contient un token GitHub (classic, scope "repo"), créé à la main
+    frontend_github_token_secret: str = "github-token"  # noqa: S105 (nom du secret, pas sa valeur)
+    frontend_basic_auth: bool = False  # protège le site par mot de passe (utile hors production)
+
     # Cycle de vie des ressources (S3, Logs, KMS)
     removal_policy_destroy: bool = True
 
@@ -74,6 +82,16 @@ class AppConfig(BaseSettings):
         if info.data.get("env_name") == "prod" and v is True:
             raise ValueError("removal_policy_destroy doit être False en production.")
         return v
+
+    @model_validator(mode="after")
+    def frontend_repo_is_complete(self):
+        if bool(self.frontend_repo_owner) != bool(self.frontend_repo_name):
+            raise ValueError("frontend_repo_owner et frontend_repo_name doivent être renseignés ensemble.")
+        return self
+
+    @property
+    def frontend_enabled(self) -> bool:
+        return bool(self.frontend_repo_owner and self.frontend_repo_name)
 
     @property
     def removal_policy(self) -> RemovalPolicy:

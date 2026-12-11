@@ -451,4 +451,6 @@ class ApiStack(Stack):
                 "AwsSolutions-DDB3",
                 "Historique éphémère (TTL de 24 h) : pas de restauration à un instant donné hors production.",
             )
-        CfnOutput(self, "ApiEndpoint", value=f"{http_api.api_endpoint}/chat")
+        # URL complète de la route de chat, réutilisée par la stack frontend
+        self.chat_url = f"{http_api.api_endpoint}/chat"
+        CfnOutput(self, "ApiEndpoint", value=self.chat_url)

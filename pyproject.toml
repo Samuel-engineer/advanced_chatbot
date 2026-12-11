@@ -8,6 +8,7 @@ dependencies = [
     "pydantic[email]>=2.14.4",
     "pydantic-settings>=2.16.4",
     "cdk-nag>=3.1.0",
+    "aws-cdk-aws-amplify-alpha>=2.278.0a0",
 ]
 
 [dependency-groups]

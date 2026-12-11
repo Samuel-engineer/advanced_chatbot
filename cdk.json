@@ -25,7 +25,11 @@
         "enable_access_logs": false,
         "enable_bedrock_cw_logging": true,
         "bedrock_model_id": "amazon.nova-lite-v1:0",
-        "removal_policy_destroy": true
+        "removal_policy_destroy": true,
+        "frontend_repo_owner": "Samuel-engineer",
+        "frontend_repo_name": "advanced_chatbot",
+        "frontend_branch": "master",
+        "frontend_basic_auth": false
       },
       "staging": {
         "env_name": "staging",
