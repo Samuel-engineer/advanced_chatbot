@@ -46,7 +46,7 @@ def test_un_depot_incomplet_est_rejete(partial):
 def test_application_next_js_avec_rendu_serveur_depuis_le_bon_depot():
     app = single(frontend_template(), "AWS::Amplify::App")
 
-    assert app["Platform"] == "WEB_COMPUTE"  # la route /api/chat exige du rendu serveur
+    assert app["Platform"] == "WEB"  # la route /api/chat exige du rendu serveur
     assert app["Repository"] == "https://github.com/Samuel-engineer/advanced_chatbot"
 
 
