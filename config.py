@@ -70,7 +70,7 @@ class AppConfig(BaseSettings):
     frontend_repo_name: str | None = None
     frontend_branch: str = "main"  # branche déployée par cet environnement
     # Nom du secret Secrets Manager qui contient un token GitHub (classic, scope "repo"), créé à la main
-    frontend_github_token_secret: str = "github-token"  # noqa: S105 (nom du secret, pas sa valeur)
+    frontend_github_token_secret: str = "advancedChatbotGithubToken"  # noqa: S105 (nom du secret, pas sa valeur)
     frontend_basic_auth: bool = False  # protège le site par mot de passe (utile hors production)
 
     # Cycle de vie des ressources (S3, Logs, KMS)

@@ -66,9 +66,11 @@ class FrontendStack(Stack):
                 owner=cfg.frontend_repo_owner,
                 repository=cfg.frontend_repo_name,
                 # Résolu par CloudFormation au déploiement : la valeur n'apparaît jamais dans le template
-                oauth_token=SecretValue.secrets_manager(cfg.frontend_github_token_secret),
+                oauth_token=SecretValue.secrets_manager(secret_id=cfg.frontend_github_token_secret, json_field = "github-token"),
             ),
-            platform=amplify.Platform.WEB_COMPUTE,  # Next.js avec rendu serveur (route /api/chat)
+            # WEB_COMPUTE : Next.js avec rendu serveur (route /api/chat). Avec WEB, Amplify traite le site comme
+            # statique et exige un index.html dans baseDirectory (.next), qu'un build Next.js SSR ne produit pas.
+            platform=amplify.Platform.WEB_COMPUTE,
             build_spec=build_spec,
             environment_variables={
                 "AMPLIFY_MONOREPO_APP_ROOT": APP_ROOT,

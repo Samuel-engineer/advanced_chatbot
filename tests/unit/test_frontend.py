@@ -77,8 +77,9 @@ def test_le_token_github_n_est_jamais_ecrit_dans_le_template():
     tpl = frontend_template()
     app = single(tpl, "AWS::Amplify::App")
 
-    # Référence dynamique résolue par CloudFormation au déploiement
-    assert app["OauthToken"] == "{{resolve:secretsmanager:github-token:SecretString:::}}"
+    # Référence dynamique résolue par CloudFormation au déploiement (clé JSON "github-token" du secret)
+    secret_name = make_config("dev", **REPO).frontend_github_token_secret
+    assert app["OauthToken"] == f"{{{{resolve:secretsmanager:{secret_name}:SecretString:github-token::}}}}"
     assert "AccessToken" not in app
 
 
