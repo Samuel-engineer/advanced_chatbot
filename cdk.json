@@ -30,7 +30,7 @@
         "frontend_repo_name": "advanced_chatbot",
         "frontend_branch": "master",
         "frontend_basic_auth": false,
-        "cd_repository": "Samuel-engineer/advanced_chatbot",
+        "cd_repository": "Samuel-engineer@190838025/advanced_chatbot@1492737556",
         "cd_create_oidc_provider": true
       },
       "staging": {

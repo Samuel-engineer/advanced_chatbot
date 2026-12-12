@@ -24,8 +24,14 @@ Exemple pour `dev`. Les commandes AWS utilisent ton accès administrateur local,
 
 ### 2. Créer l'accès de GitHub à AWS
 
-Dans `cdk.json`, l'environnement doit avoir `cd_repository` (`"owner/repo"`). Un seul environnement par compte AWS
-doit avoir `cd_create_oidc_provider: true` : AWS refuse un second fournisseur OIDC GitHub dans le même compte.
+Dans `cdk.json`, l'environnement doit avoir `cd_repository`, écrit exactement comme dans le `sub` du jeton GitHub :
+`"owner/repo"` (format classique) ou `"owner@<id>/repo@<id>"` (format immuable, par défaut pour les dépôts récents).
+En cas de doute, lance le CD : s'il échoue à la connexion, l'étape « Diagnostic de la connexion OIDC » affiche le `sub` réel.
+
+Un seul environnement par compte AWS doit avoir `cd_create_oidc_provider: true` : AWS refuse un second fournisseur OIDC
+GitHub dans le même compte. Une fois la stack déployée, ne passe **jamais** ce réglage de `true` à `false` :
+CloudFormation supprimerait le fournisseur, et toutes les connexions échoueraient
+(« The web identity token provided could not be validated »).
 
 ```bash
 cdk deploy --context env=dev --context cd=true dev-CdStack
@@ -48,6 +54,13 @@ aucune n'est confidentielle) :
 
 Recommandé pour `prod` : *Required reviewers* (validation manuelle avant chaque déploiement) et
 *Deployment branches* limité à `master`.
+
+## Erreurs de connexion
+
+| Message | Cause |
+|---|---|
+| `The web identity token provided could not be validated` | Le fournisseur OIDC GitHub n'existe pas dans le compte (stack CD non déployée, ou fournisseur supprimé). |
+| `Not authorized to perform sts:AssumeRoleWithWebIdentity` | Le jeton est valide mais ne correspond pas au rôle : `sub` différent (voir le diagnostic), ou `AWS_ACCOUNT_ID` faux. |
 
 ## Ce que le pipeline peut faire dans AWS
 

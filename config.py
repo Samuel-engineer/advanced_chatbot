@@ -74,8 +74,13 @@ class AppConfig(BaseSettings):
     frontend_basic_auth: bool = False  # protège le site par mot de passe (utile hors production)
 
     # CD (GitHub Actions -> AWS par OIDC). La stack CD n'est créée qu'avec `cdk deploy -c cd=true`.
-    cd_repository: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")  # "owner/repo"
-    # Un compte AWS n'accepte qu'un seul fournisseur OIDC GitHub : True pour un seul environnement par compte
+    # Dépôt tel qu'il apparaît dans le `sub` du jeton OIDC GitHub, comparé à l'identique (casse comprise) :
+    # - format classique : "owner/repo" ;
+    # - format immuable, par défaut pour les dépôts récents : "owner@<id propriétaire>/repo@<id dépôt>".
+    # Le diagnostic du workflow CD affiche le `sub` réel en cas d'échec de connexion.
+    cd_repository: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]+(@\d+)?/[A-Za-z0-9_.-]+(@\d+)?$")
+    # Un compte AWS n'accepte qu'un seul fournisseur OIDC GitHub : True pour un seul environnement par compte.
+    # Ne jamais passer de True à False sur une stack déjà déployée : CloudFormation SUPPRIMERAIT le fournisseur.
     cd_create_oidc_provider: bool = False
 
     # Cycle de vie des ressources (S3, Logs, KMS)

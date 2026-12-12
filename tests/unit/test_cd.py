@@ -60,7 +60,9 @@ def test_la_stack_cd_exige_un_depot():
         build_app(make_config("dev"), include_cd=True)
 
 
-@pytest.mark.parametrize("bad", ["Samuel-engineer", "a/b/c", "https://github.com/a/b", "a b/c"])
+@pytest.mark.parametrize(
+    "bad", ["Samuel-engineer", "a/b/c", "https://github.com/a/b", "a b/c", "a@x/b", "a@/b@1", "a@1/b@"]
+)
 def test_un_depot_mal_forme_est_rejete(bad):
     with pytest.raises(ValidationError, match="cd_repository"):
         make_config("dev", cd_repository=bad)
@@ -83,6 +85,14 @@ def test_seul_ce_depot_dans_cet_environnement_peut_assumer_le_role(env_name):
             f"{GITHUB_OIDC_HOST}:sub": f"repo:{REPO}:environment:{env_name}",
         }
     }
+
+
+def test_le_format_immuable_du_sub_github_est_accepte_tel_quel():
+    """Dépôts récents : GitHub ajoute les identifiants numériques du propriétaire et du dépôt dans le sub."""
+    immutable = "Samuel-engineer@190838025/advanced_chatbot@1492737556"
+    trust = deploy_role(cd_template(cd_repository=immutable))["AssumeRolePolicyDocument"]["Statement"][0]
+
+    assert trust["Condition"]["StringEquals"][f"{GITHUB_OIDC_HOST}:sub"] == f"repo:{immutable}:environment:dev"
 
 
 def test_session_limitee_a_une_heure():
