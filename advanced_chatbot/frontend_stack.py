@@ -72,7 +72,7 @@ class FrontendStack(Stack):
             ),
             # WEB_COMPUTE : Next.js avec rendu serveur (route /api/chat). Avec WEB, Amplify traite le site comme
             # statique et exige un index.html dans baseDirectory (.next), qu'un build Next.js SSR ne produit pas.
-            platform=amplify.Platform.WEB,
+            platform=amplify.Platform.WEB_COMPUTE,
             build_spec=build_spec,
             environment_variables={
                 "AMPLIFY_MONOREPO_APP_ROOT": APP_ROOT,
