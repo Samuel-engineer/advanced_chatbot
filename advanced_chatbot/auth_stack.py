@@ -113,7 +113,8 @@ class AuthStack(Stack):
         # Valeurs lues par ApiStack (authorizer JWT) et, plus tard, par le frontend (Auth.js)
         self.user_pool = user_pool
         self.client = client
-        self.issuer = f"https://{user_pool.user_pool_provider_url}"
+        # ProviderURL contient déjà le schéma : https://cognito-idp.<région>.amazonaws.com/<userPoolId>
+        self.issuer = user_pool.user_pool_provider_url
         self.client_id = client.user_pool_client_id
         self.domain_url = domain.base_url()  # https://<préfixe>.auth.<région>.amazoncognito.com
 

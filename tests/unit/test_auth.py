@@ -58,6 +58,13 @@ def test_la_route_chat_exige_un_jeton_jwt(stacks, env_name):
     assert "AuthorizerId" in route["Properties"]
 
 
+def test_l_emetteur_est_l_url_du_fournisseur_sans_schema_ajoute(stacks):
+    """ProviderURL commence déjà par https:// : y ajouter un schéma donne un issuer refusé par API Gateway."""
+    issuer = template(stacks["dev-auth"]).to_json()["Outputs"]["Issuer"]["Value"]
+    assert "Fn::Join" not in issuer
+    assert issuer["Fn::GetAtt"][1] == "ProviderURL"
+
+
 def test_l_authorizer_verifie_l_emetteur_et_le_client(stacks):
     template(stacks["dev-api"]).has_resource_properties(
         "AWS::ApiGatewayV2::Authorizer",
