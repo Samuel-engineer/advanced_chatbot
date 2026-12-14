@@ -78,7 +78,7 @@ class AuthStack(Stack):
         # et le compte pour que dev et prod ne se heurtent pas.
         domain = user_pool.add_domain(
             "CognitoDomain",
-            cognito_domain=cognito.CognitoDomainOptions(domain_prefix=f"{cfg.resource_name('chatbot')}"),
+            cognito_domain=cognito.CognitoDomainOptions(domain_prefix=f"{cfg.resource_name('chatbot')}-sam1"),
             managed_login_version=cognito.ManagedLoginVersion.NEWER_MANAGED_LOGIN,
         )
 
