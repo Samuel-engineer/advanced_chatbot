@@ -10,6 +10,9 @@ import type { JWT } from "next-auth/jwt"
  *   AUTH_COGNITO_ID       identifiant du client Cognito (sortie CDK "ClientId")
  *   AUTH_COGNITO_ISSUER   émetteur du User Pool (sortie CDK "Issuer")
  *   AUTH_COGNITO_DOMAIN   domaine Managed Login (sortie CDK "DomainUrl"), pour le renouvellement et la déconnexion
+ *   AUTH_URL              adresse publique du site, sans slash final (https://master.<id>.amplifyapp.com,
+ *                         http://localhost:3000 en local). Sur Amplify, l'en-tête Host vaut localhost:3000 :
+ *                         sans AUTH_URL, la redirect_uri envoyée à Cognito serait fausse.
  *
  * Les jetons Cognito restent dans le cookie de session, chiffré et httpOnly. Le jeton d'accès est ensuite envoyé
  * à l'API par la route /api/chat (voir lib/chat-backend.ts).
@@ -68,7 +71,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ],
   pages: { signIn: "/login" },
   session: { strategy: "jwt" },
-  // L'hôte vient des en-têtes de la requête (Amplify) : AUTH_URL ne peut pas être connue avant le déploiement
+  // L'adresse du site vient d'AUTH_URL (voir plus haut), pas des en-têtes de la requête
   trustHost: true,
   callbacks: {
     async jwt({ token, account }) {

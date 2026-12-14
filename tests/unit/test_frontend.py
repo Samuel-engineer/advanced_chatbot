@@ -78,11 +78,24 @@ def test_la_configuration_d_authjs_est_transmise_au_serveur_next_js():
     app = single(frontend_template(), "AWS::Amplify::App")
     variables = {v["Name"]: v["Value"] for v in app["EnvironmentVariables"]}
 
-    assert variables["AUTH_TRUST_HOST"] == "true"
+    assert "AUTH_URL" not in variables  # défini sur la branche, voir le test suivant
     for name in ("AUTH_COGNITO_ID", "AUTH_COGNITO_ISSUER", "AUTH_COGNITO_DOMAIN"):
         assert "dev-AuthStack" in json.dumps(variables[name]), name  # export de la stack Auth
     # Le secret de session est une référence dynamique, jamais une valeur dans le template
     assert "{{resolve:secretsmanager:" in json.dumps(variables["AUTH_SECRET"])
+
+
+def test_auth_url_est_l_adresse_publique_de_la_branche():
+    """Sur Amplify, le serveur Next.js voit Host: localhost:3000. Sans AUTH_URL, la redirect_uri envoyée à
+    Cognito serait https://localhost:3000/... et la connexion échouerait."""
+    tpl = frontend_template()
+    branch = single(tpl, "AWS::Amplify::Branch")
+    variables = {v["Name"]: v["Value"] for v in branch["EnvironmentVariables"]}
+    auth_url = json.dumps(variables["AUTH_URL"])
+    assert "https://master." in auth_url
+    assert "DefaultDomain" in auth_url
+    # La commande du build copie aussi AUTH_URL dans .env.production
+    assert "AUTH_[A-Z_]+" in single(tpl, "AWS::Amplify::App")["BuildSpec"]
 
 
 def test_le_token_github_n_est_jamais_ecrit_dans_le_template():

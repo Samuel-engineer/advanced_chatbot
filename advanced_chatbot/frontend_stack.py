@@ -106,9 +106,7 @@ class FrontendStack(Stack):
             environment_variables={
                 "AMPLIFY_MONOREPO_APP_ROOT": APP_ROOT,
                 "CHAT_API_URL": api_url,
-                # Auth.js (voir frontend/auth.ts). L'hôte du site vient de la requête (AUTH_TRUST_HOST) :
-                # l'URL Amplify n'est pas connue avant le déploiement de l'application.
-                "AUTH_TRUST_HOST": "true",
+                # Auth.js (voir frontend/auth.ts). AUTH_URL, l'adresse publique du site, est définie sur la branche.
                 "AUTH_SECRET": auth_secret.secret_value.unsafe_unwrap(),
                 "AUTH_COGNITO_ID": auth_client_id,
                 "AUTH_COGNITO_ISSUER": auth_issuer,
@@ -117,6 +115,10 @@ class FrontendStack(Stack):
             basic_auth=amplify.BasicAuth.from_generated_password("chatbot") if cfg.frontend_basic_auth else None,
         )
 
+        # Adresse publique du site. Le serveur Next.js d'Amplify reçoit les requêtes avec Host: localhost:3000 :
+        # sans AUTH_URL, Auth.js construirait des URLs https://localhost:3000/... (callback, déconnexion).
+        # Elle est définie sur la branche : l'app ne peut pas référencer son propre domaine (cycle CloudFormation).
+        site_url = f"https://{cfg.frontend_branch.replace('/', '-')}.{app.default_domain}"
         branch = app.add_branch(
             "FrontendBranch",
             branch_name=cfg.frontend_branch,
@@ -125,6 +127,7 @@ class FrontendStack(Stack):
             auto_build=False,
             pull_request_preview=False,  # un aperçu par PR déploierait un site de plus pointant vers l'API réelle
             stage="PRODUCTION" if cfg.env_name == "prod" else "DEVELOPMENT",
+            environment_variables={"AUTH_URL": site_url},
         )
 
         if cfg.frontend_basic_auth:
