@@ -1,9 +1,10 @@
 name: CD
-
-# Déploiement : infrastructure (cdk deploy), puis build du frontend Amplify avec l'URL d'API déployée.
-# - automatique pour dev, après une CI réussie sur un push de master ;
-# - manuel (workflow_dispatch) pour choisir l'environnement. Les validations (ex. relecteur obligatoire
-#   pour prod) se règlent dans GitHub : Settings > Environments.
+# Trunk-based : master est la seule branche déployée, et le même commit suit le même chemin.
+#   CI réussie sur un push de master -> déploiement de dev -> approbation manuelle -> déploiement de prod.
+# L'approbation se règle dans GitHub : Settings > Environments > prod > Required reviewers.
+# Déclenchement manuel (onglet Actions > CD > Run workflow, depuis master) :
+#   - dev : relance dev sans nouveau commit ;
+#   - prod : déploie `sha` (commit déjà dans master). Sans `sha`, la tête de master. Sert aussi de retour arrière.
 on:
   workflow_run:
     workflows: [CI]
@@ -14,136 +15,42 @@ on:
       environment:
         description: Environnement à déployer
         type: choice
-        options: [dev, staging, prod]
+        options: [dev, prod]
         default: dev
-
+      sha:
+        description: Commit à déployer (40 caractères, déjà dans master). Vide = tête de master.
+        type: string
+        required: false
 permissions:
   contents: read
-
 jobs:
-  deploy:
-    name: Déploiement (${{ inputs.environment || 'dev' }})
+  dev:
+    name: dev
     # workflow_run se déclenche aussi quand la CI échoue, et pour les CI de pull requests : on les écarte
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    # Le nom de l'environnement GitHub fait partie du jeton OIDC : le rôle AWS de cet environnement
-    # n'accepte que ce nom (voir advanced_chatbot/cd_stack.py).
-    environment: ${{ inputs.environment || 'dev' }}
+      (github.event_name == 'workflow_dispatch' && inputs.environment == 'dev') ||
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     permissions:
       contents: read
-      id-token: write  # jeton OIDC échangé contre des identifiants AWS temporaires
-    # Un seul déploiement à la fois par environnement, sans annuler celui en cours
-    concurrency:
-      group: cd-${{ inputs.environment || 'dev' }}
-      cancel-in-progress: false
-    env:
-      TARGET_ENV: ${{ inputs.environment || 'dev' }}
-      # Commit validé par la CI (workflow_run) ou commit de la branche choisie (workflow_dispatch)
-      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-      APP_AWS_ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
-      APP_AWS_REGION: ${{ vars.AWS_REGION }}
-      APP_ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
-      UV_NO_DEV: '1'
-    steps:
-      - name: Refuser un déploiement manuel hors de master
-        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/master'
-        env:
-          REF: ${{ github.ref }}
-        run: |
-          echo "::error::Seule la branche master peut être déployée (référence demandée : $REF)."
-          exit 1
-
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.DEPLOY_SHA }}
-
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: uv sync --frozen --no-dev
-
-      - name: Connexion à AWS (OIDC)
-        id: aws
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          # Rôle créé par <env>-CdStack, au nom fixe : <env>-github-deploy (voir advanced_chatbot/cd_stack.py)
-          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/${{ inputs.environment || 'dev' }}-github-deploy
-          aws-region: ${{ vars.AWS_REGION }}
-          role-session-name: github-cd-${{ github.run_id }}
-
-      # Seulement si la connexion échoue : compare le jeton envoyé par GitHub à ce qu'attend le rôle
-      # (advanced_chatbot/cd_stack.py). Seules les claims sont affichées, sans la signature : le jeton
-      # affiché ne peut pas servir à se connecter.
-      - name: Diagnostic de la connexion OIDC
-        if: failure() && steps.aws.outcome == 'failure'
-        env:
-          ROLE_ARN: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/${{ inputs.environment || 'dev' }}-github-deploy
-        run: |
-          python3 - <<'EOF'
-          import base64, json, os, urllib.request
-
-          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=sts.amazonaws.com"
-          req = urllib.request.Request(url, headers={"Authorization": "bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
-          payload = json.load(urllib.request.urlopen(req))["value"].split(".")[1]
-          claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-
-          cfg = json.load(open("cdk.json", encoding="utf-8"))["context"]["environments"].get(os.environ["TARGET_ENV"], {})
-          expected_sub = f"repo:{cfg.get('cd_repository')}:environment:{os.environ['TARGET_ENV']}"
-
-          print(f"Rôle demandé       : {os.environ['ROLE_ARN']}")
-          print(f"sub du jeton       : {claims.get('sub')}")
-          print(f"sub attendu (rôle) : {expected_sub}")
-          print(f"aud du jeton       : {claims.get('aud')}  (attendu : sts.amazonaws.com)")
-          if claims.get("sub") != expected_sub:
-              print("::error::Le sub du jeton diffère de celui attendu par le rôle (la comparaison est sensible à la casse).")
-          EOF
-
-      # --all ne contient pas la stack CD (créée seulement avec -c cd=true) : le pipeline ne modifie jamais ses droits.
-      # cdk-nag s'exécute pendant la synthèse et bloque le déploiement si une règle est violée.
-      - name: Déployer l'infrastructure (CDK)
-        run: >-
-          npx --yes aws-cdk@2 deploy --all
-          --context env="$TARGET_ENV"
-          --require-approval never
-          --outputs-file cdk-outputs.json
-          --progress events
-
-      # Le build Amplify n'est pas déclenché par cdk deploy, ni par le push (auto_build désactivé) :
-      # on le lance ici, sur le commit déployé, et on attend son résultat pour faire échouer le CD s'il échoue.
-      - name: Construire et publier le frontend (Amplify)
-        env:
-          FRONTEND_STACK: ${{ inputs.environment || 'dev' }}-FrontendStack
-        run: |
-          set -euo pipefail
-          app_id=$(jq -r --arg s "$FRONTEND_STACK" '.[$s].AmplifyAppId // empty' cdk-outputs.json)
-          branch=$(jq -r --arg s "$FRONTEND_STACK" '.[$s].AmplifyBranchName // empty' cdk-outputs.json)
-          if [ -z "$app_id" ]; then
-            echo "Pas de frontend pour $TARGET_ENV : étape ignorée."
-            exit 0
-          fi
-
-          job_id=$(aws amplify start-job --app-id "$app_id" --branch-name "$branch" \
-            --job-type RELEASE --commit-id "$DEPLOY_SHA" --query 'jobSummary.jobId' --output text)
-          echo "Build Amplify $job_id lancé (branche $branch, commit $DEPLOY_SHA)."
-
-          for _ in $(seq 1 120); do  # 120 x 15 s = 30 min
-            status=$(aws amplify get-job --app-id "$app_id" --branch-name "$branch" --job-id "$job_id" \
-              --query 'job.summary.status' --output text)
-            case "$status" in
-              SUCCEED)
-                echo "Frontend publié : $(jq -r --arg s "$FRONTEND_STACK" '.[$s].FrontendUrl' cdk-outputs.json)"
-                exit 0 ;;
-              FAILED|CANCELLED)
-                echo "::error::Build Amplify $status (app $app_id, job $job_id). Logs : console Amplify."
-                exit 1 ;;
-            esac
-            sleep 15
-          done
-          echo "::error::Build Amplify toujours en cours après 30 min (app $app_id, job $job_id)."
-          exit 1
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: dev
+      # Commit validé par la CI (workflow_run) ou commit demandé / tête de la branche (workflow_dispatch)
+      sha: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
+  prod:
+    name: prod
+    needs: dev
+    # Après dev, seulement s'il a réussi. En manuel, dev est ignoré (skipped) : prod se lance seul.
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'workflow_run' && needs.dev.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.environment == 'prod'))
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: prod
+      sha: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}

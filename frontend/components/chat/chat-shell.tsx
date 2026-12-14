@@ -15,9 +15,9 @@ export interface Message {
 }
 
 // localStorage key for persisting messages
-const STORAGE_KEY = "chat-messages"
+export const STORAGE_KEY = "chat-messages"
 // Session de conversation côté API (mode CHAT_API_URL) : permet à l'API de retrouver l'historique
-const SESSION_STORAGE_KEY = "chat-session-id"
+export const SESSION_STORAGE_KEY = "chat-session-id"
 const SESSION_HEADER = "X-Session-Id"
 
 // Generates a unique ID for messages
@@ -104,6 +104,11 @@ export function ChatShell() {
           signal: controller.signal,
         })
 
+        if (response.status === 401) {
+          // Session expirée ou absente : retour à la page de connexion
+          window.location.assign("/login")
+          return
+        }
         if (!response.ok) {
           // Les routes renvoient { error } : on affiche ce message plutôt qu'un code HTTP
           const body = await response.json().catch(() => null)

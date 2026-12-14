@@ -44,6 +44,7 @@ export async function forwardToBackend(
   question: string,
   sessionId: unknown,
   clientSignal: AbortSignal,
+  accessToken: string,
 ): Promise<Response> {
   const payload: { question: string; session_id?: string } = { question }
   if (typeof sessionId === "string" && sessionId) {
@@ -54,7 +55,7 @@ export async function forwardToBackend(
   try {
     upstream = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
       body: JSON.stringify(payload),
       cache: "no-store",
       signal: AbortSignal.any([clientSignal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]),
@@ -71,6 +72,10 @@ export async function forwardToBackend(
   const body = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>
 
   if (!upstream.ok) {
+    // Jeton refusé par API Gateway (corps sans champ "error") : le navigateur doit se reconnecter
+    if (upstream.status === 401) {
+      return jsonError(401, "Session expirée. Veuillez vous reconnecter.")
+    }
     // Erreurs client (400, 429...) : statut et message de l'API relayés tels quels.
     if (upstream.status >= 400 && upstream.status < 500) {
       const message =

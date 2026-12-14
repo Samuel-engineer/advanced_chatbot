@@ -33,17 +33,6 @@
         "cd_repository": "Samuel-engineer@190838025/advanced_chatbot@1492737556",
         "cd_create_oidc_provider": true
       },
-      "staging": {
-        "env_name": "staging",
-        "log_level": "INFO",
-        "log_retention_days": 14,
-        "monthly_budget_usd": 20,
-        "infra_budget_usd": 5,
-        "enable_access_logs": true,
-        "enable_bedrock_cw_logging": true,
-        "bedrock_model_id": "global.anthropic.claude-haiku-4-5-20251001-v1:0",
-        "removal_policy_destroy": true
-      },
       "prod": {
         "env_name": "prod",
         "log_level": "WARNING",
@@ -52,8 +41,13 @@
         "infra_budget_usd": 20,
         "enable_access_logs": true,
         "enable_bedrock_cw_logging": false,
-        "bedrock_model_id": "eu.anthropic.claude-3-5-sonnet-20241022-v2:0",
-        "removal_policy_destroy": false
+        "bedrock_model_id": "global.amazon.nova-lite-v1:0",
+        "removal_policy_destroy": false,
+        "frontend_repo_owner": "Samuel-engineer",
+        "frontend_repo_name": "advanced_chatbot",
+        "frontend_branch": "master",
+        "frontend_basic_auth": false,
+        "cd_repository": "Samuel-engineer@190838025/advanced_chatbot@1492737556"
       }
     },
     "@aws-cdk-containers/ecs-service-extensions:enableDefaultLogDriver": true,

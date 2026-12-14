@@ -1,21 +1,45 @@
 # Déploiement continu (CD)
 
-`.github/workflows/cd.yml` déploie un environnement en deux étapes :
+Le CD suit le modèle trunk-based : `master` est la seule branche déployée, et un même commit passe par les deux
+environnements, `dev` puis `prod`.
 
-1. `cdk deploy --all` : infrastructure (FinOps, API, frontend). `cdk-nag` bloque le déploiement si une règle est violée.
-2. Build Amplify du frontend sur le commit déployé, avec la `CHAT_API_URL` à jour. Le CD attend son résultat
-   et échoue si le build échoue. Le push ne lance plus de build Amplify (`auto_build` désactivé).
+```
+push sur master -> CI -> déploiement de dev -> approbation manuelle -> déploiement de prod
+```
+
+- `.github/workflows/cd.yml` enchaîne les environnements.
+- `.github/workflows/deploy.yml` déploie un environnement, pour un commit donné :
+  1. vérification que le commit est complet (40 caractères) et appartient à `master` ;
+  2. `cdk deploy --all` : infrastructure (FinOps, Auth, API, frontend). `cdk-nag` bloque le déploiement si une règle est violée ;
+  3. au premier déploiement seulement, autorisation de l'URL du frontend dans Cognito (voir plus bas) ;
+  4. build Amplify du frontend sur le commit déployé, avec la `CHAT_API_URL` à jour. Le CD attend son résultat
+     et échoue si le build échoue. Le push ne lance pas de build Amplify (`auto_build` désactivé).
 
 Déclenchement :
 
 - **dev** : automatique après une CI réussie sur un push de `master` (pas sur une pull request) ;
-- **tous les environnements** : manuel, onglet *Actions* > *CD* > *Run workflow*, depuis `master` uniquement.
+- **prod** : automatique après la réussite de dev, mais le job attend l'approbation d'un relecteur
+  (*Required reviewers* de l'environnement GitHub `prod`). Un commit plus récent remplace l'exécution en attente ;
+- **manuel** : onglet *Actions* > *CD* > *Run workflow*, depuis `master` uniquement. `dev` relance dev sans nouveau
+  commit. `prod` déploie le commit saisi dans `sha` (ou la tête de `master`) : c'est aussi le retour arrière
+  vers une version antérieure.
 
 GitHub obtient des identifiants AWS temporaires par OIDC : aucune clé d'accès n'est stockée dans GitHub.
 
+## Connexion des utilisateurs (Cognito)
+
+Cognito n'accepte la redirection de connexion que vers des URLs déclarées (`auth_site_urls`). L'URL Amplify n'existe
+qu'après le premier déploiement du frontend, donc :
+
+- **premier déploiement** : le CD déploie tout, lit `FrontendUrl` dans les sorties, puis redéploie seulement
+  `<env>-AuthStack` avec cette URL ;
+- **déploiements suivants** : le CD lit `FrontendUrl` dans CloudFormation avant `cdk deploy` et la passe par la
+  variable `APP_AUTH_SITE_URLS`, donc l'URL n'est jamais remise à sa valeur provisoire.
+
+Ne renseigne pas `auth_site_urls` dans `cdk.json` : cette valeur l'emporterait sur celle du CD.
 ## Mise en place (une fois par environnement)
 
-Exemple pour `dev`. Les commandes AWS utilisent ton accès administrateur local, pas le pipeline.
+Exemple pour `dev` (à répéter pour `prod`). Les commandes AWS utilisent ton accès administrateur local, pas le pipeline.
 
 ### 1. Prérequis AWS
 
@@ -52,8 +76,13 @@ aucune n'est confidentielle) :
 | `AWS_REGION` | région du déploiement |
 | `ALERT_EMAIL` | adresse des alertes (budgets, alarmes) |
 
-Recommandé pour `prod` : *Required reviewers* (validation manuelle avant chaque déploiement) et
-*Deployment branches* limité à `master`.
+Pour `prod`, ces deux réglages sont nécessaires au flux ci-dessus :
+
+- *Required reviewers* : l'approbation manuelle avant chaque déploiement de prod. Cette protection n'existe que pour
+  les dépôts publics, ou privés avec un plan GitHub payant ;
+- *Deployment branches* limité à `master`.
+
+Crée aussi la stack CD de prod à la main, une fois (`cdk deploy --context env=prod --context cd=true prod-CdStack`).
 
 ## Erreurs de connexion
 
@@ -64,10 +93,11 @@ Recommandé pour `prod` : *Required reviewers* (validation manuelle avant chaque
 
 ## Ce que le pipeline peut faire dans AWS
 
-Le rôle `<env>-github-deploy` a deux permissions :
+Le rôle `<env>-github-deploy` a trois permissions :
 
 - assumer les rôles créés par `cdk bootstrap` (déploiement, publication des assets, lecture du contexte) ;
-- lancer et suivre un build Amplify (`amplify:StartJob`, `amplify:GetJob`).
+- lancer et suivre un build Amplify (`amplify:StartJob`, `amplify:GetJob`) ;
+- lire les sorties de la stack frontend de son environnement (`cloudformation:DescribeStacks`).
 
 Le déploiement passe par le rôle d'exécution CloudFormation du bootstrap, qui a par défaut `AdministratorAccess`.
 En pratique, le pipeline peut donc créer n'importe quelle ressource décrite dans le code CDK. C'est la raison de

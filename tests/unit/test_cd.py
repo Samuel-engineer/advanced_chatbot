@@ -20,7 +20,10 @@ FRONTEND = {
     "frontend_repo_name": "advanced_chatbot",
     "frontend_branch": "master",
 }
-WORKFLOW = (ROOT / ".github" / "workflows" / "cd.yml").read_text(encoding="utf-8")
+CD_WORKFLOW = (ROOT / ".github" / "workflows" / "cd.yml").read_text(encoding="utf-8")
+DEPLOY_WORKFLOW = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
+# cd.yml enchaîne les environnements, deploy.yml déploie l'un d'eux
+WORKFLOW = CD_WORKFLOW + "\n" + DEPLOY_WORKFLOW
 
 
 def cd_template(env_name="dev", **overrides):
@@ -112,7 +115,7 @@ def test_le_fournisseur_oidc_n_est_cree_que_si_demande():
 # --------------------------------------------------------------------------------------------
 # Permissions : passer par les rôles du bootstrap CDK et lancer le build, rien d'autre
 # --------------------------------------------------------------------------------------------
-def test_le_role_n_a_que_les_deux_permissions_prevues():
+def test_le_role_n_a_que_les_trois_permissions_prevues():
     found = statements(cd_template())
 
     assert found == [
@@ -126,6 +129,11 @@ def test_le_role_n_a_que_les_deux_permissions_prevues():
             "actions": ["amplify:GetJob", "amplify:StartJob"],
             "resources": [f"arn:aws:amplify:{REGION}:{ACCOUNT}:apps/*/branches/*/jobs/*"],
         },
+        {
+            "effect": "Allow",
+            "actions": ["cloudformation:DescribeStacks"],
+            "resources": [f"arn:aws:cloudformation:{REGION}:{ACCOUNT}:stack/dev-FrontendStack/*"],
+        },
     ]
 
 
@@ -135,7 +143,7 @@ def test_aucune_policy_geree_ni_inline_sur_le_role():
     assert "Policies" not in role
 
 
-@pytest.mark.parametrize("env_name", ["dev", "staging", "prod"])
+@pytest.mark.parametrize("env_name", ["dev", "prod"])
 def test_l_arn_construit_par_le_workflow_designe_le_role_de_la_stack(env_name):
     """Le workflow ne lit plus l'ARN dans une variable : il le reconstruit. Les deux doivent rester identiques."""
     role_name = deploy_role(cd_template(env_name))["RoleName"]
@@ -147,7 +155,7 @@ def test_l_arn_construit_par_le_workflow_designe_le_role_de_la_stack(env_name):
         line.removeprefix("role-to-assume:")
         .strip()
         .replace("${{ vars.AWS_ACCOUNT_ID }}", ACCOUNT)
-        .replace("${{ inputs.environment || 'dev' }}", env_name)
+        .replace("${{ inputs.environment }}", env_name)
     )
     assert built == f"arn:aws:iam::{ACCOUNT}:role/{role_name}"
 
@@ -162,7 +170,7 @@ def test_le_workflow_lit_des_sorties_qui_existent_dans_la_stack_frontend():
     used = set(re.findall(r"\.\[\$s\]\.(\w+)", WORKFLOW))
     assert used == {"AmplifyAppId", "AmplifyBranchName", "FrontendUrl"}
     assert used <= outputs
-    assert "${{ inputs.environment || 'dev' }}-FrontendStack" in WORKFLOW
+    assert "${{ inputs.environment }}-FrontendStack" in WORKFLOW
 
 
 def test_le_build_amplify_n_est_lance_que_par_le_cd():
@@ -178,8 +186,8 @@ def test_le_workflow_utilise_oidc_et_l_environnement_attendu_par_le_role():
     assert "id-token: write" in WORKFLOW
     assert "AWS_DEPLOY_ROLE_ARN" not in WORKFLOW  # ARN construit, plus de variable à recopier
     # Le nom d'environnement GitHub doit correspondre exactement à env_name (condition `sub` du rôle)
-    assert "environment: ${{ inputs.environment || 'dev' }}" in WORKFLOW
-    assert "options: [dev, staging, prod]" in WORKFLOW
+    assert "environment: ${{ inputs.environment }}" in DEPLOY_WORKFLOW
+    assert "options: [dev, prod]" in CD_WORKFLOW
     # Aucun identifiant AWS statique
     assert "aws-access-key-id" not in WORKFLOW
     assert "AWS_SECRET_ACCESS_KEY" not in WORKFLOW
@@ -202,3 +210,46 @@ def test_cdk_json_reste_valide_pour_le_cd():
     environments = json.loads(Path(ROOT / "cdk.json").read_text(encoding="utf-8"))["context"]["environments"]
     creators = [name for name, values in environments.items() if values.get("cd_create_oidc_provider")]
     assert len(creators) <= 1, f"Plusieurs environnements créent le fournisseur OIDC : {creators}"
+
+
+# --------------------------------------------------------------------------------------------
+# Trunk-based CD : master -> dev -> approbation -> prod, avec le même commit
+# --------------------------------------------------------------------------------------------
+def test_prod_attend_dev_et_reutilise_le_meme_commit():
+    dev_job, prod_job = CD_WORKFLOW.split("\n  prod:\n")
+    assert "environment: dev" in dev_job
+    assert "needs: dev" in prod_job
+    assert "needs.dev.result == 'success'" in prod_job
+    assert "environment: prod" in prod_job
+    sha = "sha: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}"
+    assert sha in dev_job
+    assert sha in prod_job
+
+
+def test_l_approbation_de_prod_repose_sur_l_environnement_github():
+    """Le job qui déploie déclare `environment: <env>` : c'est là que GitHub applique les relecteurs obligatoires."""
+    assert "environment: ${{ inputs.environment }}" in DEPLOY_WORKFLOW
+
+
+def test_seuls_dev_et_prod_existent():
+    environments = json.loads(Path(ROOT / "cdk.json").read_text(encoding="utf-8"))["context"]["environments"]
+    assert sorted(environments) == ["dev", "prod"]
+    assert environments["prod"].get("frontend_repo_owner"), "prod doit déployer le frontend"
+    assert environments["prod"].get("cd_repository"), "prod doit avoir sa stack CD"
+
+
+def test_un_commit_deploye_est_complet_et_appartient_a_master():
+    assert "^[0-9a-f]{40}$" in DEPLOY_WORKFLOW
+    assert "git merge-base --is-ancestor" in DEPLOY_WORKFLOW
+    # Le commit saisi à la main ne doit jamais être inséré dans un script : il passe par une variable d'environnement
+    others = [line for line in DEPLOY_WORKFLOW.splitlines() if "DEPLOY_SHA:" not in line]
+    assert "${{ inputs.sha }}" not in "\n".join(others)
+
+
+def test_l_url_du_frontend_est_fournie_a_cognito_par_le_cd():
+    assert "APP_AUTH_SITE_URLS" in DEPLOY_WORKFLOW
+    assert "cloudformation describe-stacks" in DEPLOY_WORKFLOW
+    assert "--exclusively" in DEPLOY_WORKFLOW
+    assert '"$TARGET_ENV-AuthStack"' in DEPLOY_WORKFLOW
+    _, stacks = build_app(make_config("dev", **FRONTEND))
+    assert stacks["dev-auth"].stack_name == "dev-AuthStack"

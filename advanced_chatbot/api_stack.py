@@ -8,6 +8,7 @@ from aws_cdk import (
     Tags,
 )
 from aws_cdk import aws_apigatewayv2 as apigwv2
+from aws_cdk import aws_apigatewayv2_authorizers as authorizers
 from aws_cdk import aws_apigatewayv2_integrations as integrations
 from aws_cdk import aws_bedrock as bedrock
 from aws_cdk import aws_cloudwatch as cloudwatch
@@ -25,7 +26,9 @@ from config import AppConfig
 
 
 class ApiStack(Stack):
-    def __init__(self, scope: Construct, id: str, config: AppConfig, **kwargs) -> None:
+    def __init__(
+        self, scope: Construct, id: str, config: AppConfig, *, jwt_issuer: str, jwt_audience: str, **kwargs
+    ) -> None:
         super().__init__(scope, id, **kwargs)
         cfg = config
 
@@ -269,6 +272,13 @@ class ApiStack(Stack):
             path="/chat",
             methods=[apigwv2.HttpMethod.POST],
             integration=integrations.HttpLambdaIntegration("LambdaIntegration", chatbot_fn),
+            # Jeton Cognito (en-tête Authorization: Bearer ...) vérifié par API Gateway avant d'invoquer la Lambda :
+            # une requête sans jeton valide reçoit un 401 et ne coûte ni Lambda ni Bedrock.
+            authorizer=authorizers.HttpJwtAuthorizer(
+                "CognitoJwtAuthorizer",
+                jwt_issuer,
+                jwt_audience=[jwt_audience],
+            ),
         )
 
         # Limite de débit sur le stage $default (2 req/sec, burst 5)
@@ -432,12 +442,6 @@ class ApiStack(Stack):
             chatbot_fn,
             "AwsSolutions-L1",
             "Python 3.12 est supporté. Le passage à 3.13 dépend du layer Powertools (ARN python312) : à planifier.",
-        )
-        acknowledge(
-            self,
-            "AwsSolutions-APIG4",
-            "DETTE CONNUE : la route /chat n'est pas authentifiée. À traiter avant toute exposition publique "
-            "(authorizer JWT Cognito). Protection actuelle : throttling global uniquement.",
         )
         if not cfg.enable_access_logs:
             acknowledge(

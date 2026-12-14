@@ -26,7 +26,7 @@ def single(tpl, type_):
 # --------------------------------------------------------------------------------------------
 def test_pas_de_stack_frontend_sans_depot():
     _, stacks = build_app(make_config("dev"))
-    assert sorted(stacks) == ["dev-api", "dev-finops"]
+    assert sorted(stacks) == ["dev-api", "dev-auth", "dev-finops"]
 
 
 def test_stack_frontend_creee_quand_le_depot_est_renseigne():
@@ -71,7 +71,18 @@ def test_l_url_de_l_api_est_transmise_au_serveur_next_js():
     assert "dev-ApiStack" in chat_url
     assert chat_url.rstrip('"]} ').endswith("/chat")
     # Passage de la variable de build au runtime
-    assert "env | grep -e CHAT_API_URL >> .env.production" in app["BuildSpec"]
+    assert "env | grep -E '^(CHAT_API_URL|AUTH_[A-Z_]+)=' >> .env.production" in app["BuildSpec"]
+
+
+def test_la_configuration_d_authjs_est_transmise_au_serveur_next_js():
+    app = single(frontend_template(), "AWS::Amplify::App")
+    variables = {v["Name"]: v["Value"] for v in app["EnvironmentVariables"]}
+
+    assert variables["AUTH_TRUST_HOST"] == "true"
+    for name in ("AUTH_COGNITO_ID", "AUTH_COGNITO_ISSUER", "AUTH_COGNITO_DOMAIN"):
+        assert "dev-AuthStack" in json.dumps(variables[name]), name  # export de la stack Auth
+    # Le secret de session est une référence dynamique, jamais une valeur dans le template
+    assert "{{resolve:secretsmanager:" in json.dumps(variables["AUTH_SECRET"])
 
 
 def test_le_token_github_n_est_jamais_ecrit_dans_le_template():
@@ -107,14 +118,15 @@ def test_mot_de_passe_genere_et_jamais_en_clair_quand_active():
 
     assert app["BasicAuthConfig"]["EnableBasicAuth"] is True
     assert "{{resolve:secretsmanager:" in json.dumps(app["BasicAuthConfig"]["Password"])
-    assert len(tpl.find_resources("AWS::SecretsManager::Secret")) == 1
+    assert len(tpl.find_resources("AWS::SecretsManager::Secret")) == 2  # mot de passe + secret de session Auth.js
 
 
 def test_pas_de_mot_de_passe_par_defaut():
     tpl = frontend_template()
 
     assert single(tpl, "AWS::Amplify::App").get("BasicAuthConfig", {}).get("EnableBasicAuth", False) is False
-    assert tpl.find_resources("AWS::SecretsManager::Secret") == {}
+    # Seul le secret de session d'Auth.js : pas de mot de passe HTTP Basic
+    assert len(tpl.find_resources("AWS::SecretsManager::Secret")) == 1
 
 
 # --------------------------------------------------------------------------------------------

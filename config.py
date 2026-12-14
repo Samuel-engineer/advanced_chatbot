@@ -34,7 +34,7 @@ class AppConfig(BaseSettings):
     )
 
     # Environnement & AWS
-    env_name: Literal["dev", "staging", "prod"]
+    env_name: Literal["dev", "prod"]
     aws_region: str = "us-east-1"
     aws_account: str | None = None
 
@@ -72,6 +72,20 @@ class AppConfig(BaseSettings):
     # Nom du secret Secrets Manager qui contient un token GitHub (classic, scope "repo"), créé à la main
     frontend_github_token_secret: str = "advancedChatbotGithubToken"  # noqa: S105 (nom du secret, pas sa valeur)
     frontend_basic_auth: bool = False  # protège le site par mot de passe (utile hors production)
+
+    # Authentification (Cognito). URLs du site autorisées à recevoir la redirection de connexion, sans slash final
+    # (ex: ["https://master.d1abc.amplifyapp.com"]). L'URL Amplify n'est connue qu'après le premier déploiement du
+    # frontend : la renseigner ensuite, puis redéployer. http://localhost:3000 est ajouté automatiquement hors prod.
+    auth_site_urls: list[str] = Field(default_factory=list)
+    auth_self_sign_up: bool = True  # False : seuls les comptes créés par un administrateur peuvent se connecter
+
+    @field_validator("auth_site_urls")
+    @classmethod
+    def valid_auth_site_urls(cls, urls: list[str]) -> list[str]:
+        for url in urls:
+            if not url.startswith("https://") or url.endswith("/"):
+                raise ValueError(f"auth_site_urls : '{url}' doit commencer par https:// et ne pas finir par '/'.")
+        return urls
 
     # CD (GitHub Actions -> AWS par OIDC). La stack CD n'est créée qu'avec `cdk deploy -c cd=true`.
     # Dépôt tel qu'il apparaît dans le `sub` du jeton OIDC GitHub, comparé à l'identique (casse comprise) :

@@ -15,7 +15,7 @@ GITHUB_OIDC_HOST = "token.actions.githubusercontent.com"
 # Qualificatif par défaut de `cdk bootstrap` : il apparaît dans le nom des rôles créés par le bootstrap
 CDK_BOOTSTRAP_QUALIFIER = "hnb659fds"
 # Nom du rôle sans préfixe d'environnement. Le workflow CD reconstruit l'ARN à partir de ce nom :
-# arn:aws:iam::<compte>:role/<env>-github-deploy (le changer impose de modifier .github/workflows/cd.yml).
+# arn:aws:iam::<compte>:role/<env>-github-deploy (le changer impose de modifier .github/workflows/deploy.yml).
 DEPLOY_ROLE_BASE_NAME = "github-deploy"
 
 
@@ -67,6 +67,14 @@ class CdStack(Stack):
             iam.PolicyStatement(actions=["amplify:StartJob", "amplify:GetJob"], resources=[amplify_jobs])
         )
 
+        # 3. Lire l'URL du frontend déjà déployé, avant `cdk deploy`, pour l'autoriser dans Cognito (auth_site_urls)
+        frontend_stack = (
+            f"arn:aws:cloudformation:{self.region}:{self.account}:stack/{cfg.resource_name('FrontendStack')}/*"
+        )
+        deploy_role.add_to_policy(
+            iam.PolicyStatement(actions=["cloudformation:DescribeStacks"], resources=[frontend_stack])
+        )
+
         default_policy = deploy_role.node.find_child("DefaultPolicy")
         acknowledge(
             default_policy,
@@ -78,6 +86,13 @@ class CdStack(Stack):
             f"AwsSolutions-IAM5[Resource::{self._nag_resource(amplify_jobs)}]",
             "L'identifiant de l'app Amplify n'existe qu'après le déploiement du frontend, postérieur à cette stack. "
             "Limité à StartJob et GetJob, sans droit de modification de l'application.",
+        )
+
+        acknowledge(
+            default_policy,
+            f"AwsSolutions-IAM5[Resource::{self._nag_resource(frontend_stack)}]",
+            "Le suffixe de l'identifiant d'une stack CloudFormation est généré à sa création. Lecture seule "
+            "(DescribeStacks), limitée à la stack frontend de cet environnement.",
         )
 
         Tags.of(self).add("Stack", "cd")

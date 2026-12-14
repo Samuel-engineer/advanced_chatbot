@@ -7,6 +7,7 @@ Prérequis hors CDK : un secret Secrets Manager contenant un token GitHub (voir 
 from aws_cdk import CfnOutput, SecretValue, Stack, Tags
 from aws_cdk import aws_amplify_alpha as amplify
 from aws_cdk import aws_codebuild as codebuild
+from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
 from advanced_chatbot.nag import acknowledge
@@ -18,9 +19,37 @@ APP_ROOT = "frontend"
 
 
 class FrontendStack(Stack):
-    def __init__(self, scope: Construct, id: str, *, config: AppConfig, api_url: str, **kwargs) -> None:
+    def __init__(
+        self,
+        scope: Construct,
+        id: str,
+        *,
+        config: AppConfig,
+        api_url: str,
+        auth_issuer: str,
+        auth_client_id: str,
+        auth_domain_url: str,
+        **kwargs,
+    ) -> None:
         super().__init__(scope, id, **kwargs)
         cfg = config
+
+        # Secret qui chiffre le cookie de session d'Auth.js. Généré par Secrets Manager : il n'apparaît pas dans
+        # le template (référence dynamique, résolue au déploiement) ni dans le dépôt.
+        auth_secret = secretsmanager.Secret(
+            self,
+            "AuthSecret",
+            description=f"Chiffrement des sessions Auth.js du frontend ({cfg.env_name})",
+            generate_secret_string=secretsmanager.SecretStringGenerator(password_length=48, exclude_punctuation=True),
+            removal_policy=cfg.removal_policy,
+        )
+        acknowledge(
+            auth_secret,
+            "AwsSolutions-SMG4",
+            "Une rotation invaliderait toutes les sessions ouvertes, et Amplify copie la valeur dans la "
+            "configuration de l'application : elle ne serait pas mise à jour. Les sessions expirent déjà "
+            "avec le refresh token Cognito (30 jours).",
+        )
 
         # Build spec monorepo (appRoot). Les commandes s'exécutent dans le dossier `frontend/`.
         build_spec = codebuild.BuildSpec.from_object_to_yaml(
@@ -43,8 +72,8 @@ class FrontendStack(Stack):
                                 "build": {
                                     "commands": [
                                         # Next.js côté serveur ne voit pas les variables Amplify par défaut :
-                                        # on les écrit dans .env.production pour que la route /api/chat les lise.
-                                        "env | grep -e CHAT_API_URL >> .env.production",
+                                        # on écrit celles de l'API et d'Auth.js dans .env.production.
+                                        "env | grep -E '^(CHAT_API_URL|AUTH_[A-Z_]+)=' >> .env.production",
                                         "pnpm run build",
                                     ]
                                 },
@@ -77,6 +106,13 @@ class FrontendStack(Stack):
             environment_variables={
                 "AMPLIFY_MONOREPO_APP_ROOT": APP_ROOT,
                 "CHAT_API_URL": api_url,
+                # Auth.js (voir frontend/auth.ts). L'hôte du site vient de la requête (AUTH_TRUST_HOST) :
+                # l'URL Amplify n'est pas connue avant le déploiement de l'application.
+                "AUTH_TRUST_HOST": "true",
+                "AUTH_SECRET": auth_secret.secret_value.unsafe_unwrap(),
+                "AUTH_COGNITO_ID": auth_client_id,
+                "AUTH_COGNITO_ISSUER": auth_issuer,
+                "AUTH_COGNITO_DOMAIN": auth_domain_url,
             },
             basic_auth=amplify.BasicAuth.from_generated_password("chatbot") if cfg.frontend_basic_auth else None,
         )
@@ -99,7 +135,9 @@ class FrontendStack(Stack):
                 "l'application : une rotation du secret ne mettrait pas le site à jour.",
             )
 
+        self.url = f"{branch.branch_name.replace('/', '-')}.{app.default_domain}"
+
         Tags.of(self).add("Stack", "frontend")
-        CfnOutput(self, "FrontendUrl", value=f"https://{branch.branch_name.replace('/', '-')}.{app.default_domain}")
+        CfnOutput(self, "FrontendUrl", value=f"https://{self.url}")
         CfnOutput(self, "AmplifyAppId", value=app.app_id)
         CfnOutput(self, "AmplifyBranchName", value=branch.branch_name)  # lu par le CD (.github/workflows/cd.yml)

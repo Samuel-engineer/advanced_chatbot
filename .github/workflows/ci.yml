@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [dev, staging, prod]
+        env: [dev, prod]
     env:
       # Valeur factice : le fichier .env n'est pas versionné. Aucun email n'est envoyé par une synthèse.
       APP_ALERT_EMAIL: ci@example.com
